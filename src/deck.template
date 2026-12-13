@@ -1,0 +1,470 @@
+widget "Surco" {
+  // Instagram @Bauliere_ · GitHub github.com/Bauliere
+  // MIT License
+  //
+  // Copyright (c) 2026 Bauliere
+  //
+  // Permission is hereby granted, free of charge, to any person obtaining a copy
+  // of this software and associated documentation files (the "Software"), to deal
+  // in the Software without restriction, including without limitation the rights
+  // to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+  // copies of the Software, and to permit persons to whom the Software is
+  // furnished to do so, subject to the following conditions:
+  //
+  // The above copyright notice and this permission notice shall be included in all
+  // copies or substantial portions of the Software.
+  //
+  // THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  // IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  // FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  // AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+  // LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+  // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  // SOFTWARE.
+  size: 4x4
+  minSize: 3x3
+  padding: 0
+  background: transparent
+  meta { owl: 23; version: "1.2.1"; category: "media"; license: "MIT"; description: "@DESCRIPTION@" }
+  strings {
+    es {
+      sleeve: "Portada del álbum"
+      ivory: "Marfil"
+      rose: "Rosa"
+      automatic: "Tema de Oma"
+      smart: "Aleatorio inteligente"
+      shuffle: "Aleatorio"
+      smartTip: "Desliza ↑ para el inteligente"
+      idle: "Abre Spotify"
+      ready: "Reproduce una canción"
+      access: "Permitir acceso"
+      detail: "Toca para habilitar notificaciones"
+      change: "Solo cambia el giro del disco"
+      noArtist: "Spotify"
+    }
+    en {
+      sleeve: "Album cover"
+      ivory: "Ivory"
+      rose: "Rose"
+      automatic: "Oma theme"
+      smart: "Smart Shuffle"
+      shuffle: "Shuffle"
+      smartTip: "Swipe up for Smart Shuffle"
+      idle: "Open Spotify"
+      ready: "Play a track to start"
+      access: "Allow access"
+      detail: "Tap to enable notification access"
+      change: "Changes the display speed only"
+      noArtist: "Spotify"
+    }
+  }
+
+  @ASSETS@
+
+  source m = android.media
+  source modes = android.modes
+  let side = min(tileWidth ?? 320,tileHeight ?? 320)
+  let unit = side / 360
+  let denied = m != null && m.available == false
+  let linked = !denied && m.package == "com.spotify.music"
+  let loaded = linked && (m.title ?? "") != ""
+  let playing = loaded && m.playing == true
+  let track = loaded ? {name: m.title, artist: m.artist ?? "", album: m.album ?? ""} : ""
+  let total = loaded ? max(0,num(m.duration,0)) : 0
+  let elapsed = loaded ? clamp(num(m.position,0),0,total > 0 ? total : 999999) : 0
+  let progress = total > 0 ? elapsed/total : 0
+  let canMove = loaded && m.canSeek == true && total > 0
+  let shuffleActions = (m.actions ?? []).map(a => {id: a.id, label: lower(a.title ?? ""), words: lower((a.id ?? "") + " " + (a.title ?? ""))}).filter(a => contains(a.words,"shuffle") || contains(a.words,"aleatori") || contains(a.words,"aleatóri"))
+  let choices = shuffleActions.map(a => {id: a.id, smart: contains(a.words,"smart") || contains(a.words,"inteligent") || contains(a.words,"mágic") || contains(a.words,"magic"), active: contains(a.label,"desactivar") || contains(a.label,"quitar") || contains(a.label,"disable") || contains(a.label,"turn off")})
+  let mixAction = choices.find(a => !a.smart)
+  let smartAction = choices.find(a => a.smart)
+  let normalTap = mixAction ?? smartAction
+  let smartOn = linked && smartAction.active == true
+  let mixed = linked && (mixAction.active == true || smartOn)
+  let title = denied ? str.access : loaded ? m.title : str.idle
+  let artist = denied ? str.detail : loaded ? (m.artist || str.noArtist) : str.ready
+  state remaining = false persist
+  let countdown = remaining && total > 0
+  let seconds = countdown ? ceil(total-elapsed) : floor(elapsed)
+  let currentLabel = loaded ? (countdown ? "−" : "") + "${floor(seconds/60)}:${pad(seconds%60,2,'0')}" : "–:––"
+  let lengthLabel = total > 0 ? "${floor(total/60)}:${pad(floor(total)%60,2,'0')}" : "–:––"
+
+  @PAINTS@
+  state finish = 5 persist
+  state finger = -1
+  state lift = 0
+  state notice = ""
+  let detent = finger >= 0 ? round(finger) : finish
+  let slide = finger >= 0 ? finger : finish
+  let paintName = paintNames[detent]
+  state fast = false persist
+  state angle = 0
+  state speed = 0
+  state arm = 0
+  state phase = 0
+  state travel = 0
+  state pending = 0
+  state requestedAt = 0
+  state direction = 1
+  state reverseLabel = ""
+  state previousTitle = ""
+  state key = -1
+  state flash = 0
+  state tip = 0
+  let onRecord = playing && phase == 0
+  let targetSpeed = onRecord ? (fast ? 270 : 200) : 0
+  let moving = playing || speed > 0 || arm > 0 || phase != 0 || flash > 0 || tip > 0
+  fps: moving ? (modes.saver ? 12 : 30) : 1
+
+  on track {
+    if value == "" || old == "" {
+      phase = 0
+      pending = 0
+      travel = 0
+      reverseLabel = ""
+      angle = 0
+    } else {
+      pending = 0
+      if phase == 0 || phase == 3 {
+        direction = phase == 3 ? -direction : 1
+        travel = phase == 3 ? max(0,0.76-travel) : 0
+        previousTitle = old.name
+        phase = 1
+      }
+      if phase == 1 { reverseLabel = previousTitle }
+      if phase == 2 { travel = 0; reverseLabel = "" }
+    }
+  }
+  every frame {
+    if moving {
+      let step = dt * (onRecord ? 460 : phase == 1 ? 970 : 620)
+      speed = speed + clamp(targetSpeed-speed,-step,step)
+      angle = (angle + dt*speed) % 360
+      arm = clamp(arm + (onRecord ? dt*1.38 : phase == 1 ? -dt*3.7 : -dt*1.78),0,1)
+      flash = max(0,flash-dt)
+      tip = max(0,tip-dt)
+      if phase != 0 {
+        travel = travel + dt
+        if phase == 1 && travel >= 0.76 {
+          phase = 2
+          travel = 0
+          angle = 0
+          if pending != 0 && loaded && time-requestedAt < 1.8 {
+            if pending == 1 { media("next") } else { media("previous") }
+          } else { pending = 0 }
+        } else if phase == 2 && (travel >= 0.82 || (pending == 0 && travel >= (m.art != null ? 0.10 : 0.35))) {
+          phase = 3
+          pending = 0
+          travel = 0
+          reverseLabel = ""
+        } else if phase == 3 && travel >= 0.76 {
+          phase = 0
+          travel = 0
+        }
+      }
+    }
+  }
+  let liftTime = phase == 1 ? travel : phase == 3 ? 0.76-travel : 0
+  let rise = clamp((liftTime-0.22)/0.13,0,1)
+  let heightFactor = rise*rise*(3-2*rise)
+  let distance = clamp((liftTime-0.30)/0.46,0,1)
+  let glide = distance*distance*(3-2*distance)
+  let toLeft = (phase == 1) == (direction > 0)
+  let discX = (toLeft ? -272*glide : -41*glide*glide)
+  let discY = (toLeft ? -32*glide*glide : -275*glide) - 3*heightFactor
+  let tilt = heightFactor*0.039
+  let printAngle = angle + (toLeft ? -1 : 1)*(glide*28+heightFactor*3)
+  let physical = phase != 2
+  let withCover = loaded && m.art != null && reverseLabel == ""
+  let albumMode = detent == 5 && loaded && m.art != null
+  let titleStamp = reverseLabel != "" ? reverseLabel : loaded ? title : "SURCO"
+  let shortStamp = len(titleStamp) > 19 ? sub(titleStamp,0,18) + "…" : titleStamp
+  let swing = arm*arm*(3-2*arm)
+  let degrees = (25 + 7.25*progress) * swing
+  let air = 4*sin(arm*pi)
+  let pilot = albumMode ? #ffe3be : lights[detent]
+  let amber = displays[detent]
+  let sublight = subtitles[detent]
+  let ink = inks[detent]
+  let printColor = albumMode ? #fffafa : prints[detent]
+  let info = finger >= 0 ? paintName : lift > 0 ? str.smart : tip > 0 ? notice : artist
+
+  Box {
+    fill: true
+    align: center
+    Box {
+      size: side
+      align: topStart
+      clip: true
+      radius: 16*unit
+      Canvas {
+        fill: true
+        scale(unit,unit,0,0) {
+          rect(0,0,360,360,radius: 16,fill: linear(0,0,295,385,[tops[detent],bases[detent]]))
+          rect(233,317.1,55,28.5,radius: 3,color: mix(pilot,#000000,0.49))
+          rect(233.5,317.1,54,26.5,radius: 2.7,color: mix(pilot,#ffffff,0.5))
+          rect(233.7,318.1,53.6,25.4,radius: 2.2,fill: linear(0,318,0,343,[mix(pilot,#ffffff,0.12),pilot,mix(pilot,#000000,0.08)]))
+        }
+      }
+      if albumMode {
+        Shader {
+          fill: true
+          fallback: transparent
+          uniforms: {cover: m.art}
+          code: """
+@COVER_SHADER@
+"""
+        }
+      }
+      Image { src: deck; fill: true; fit: fill }
+      Canvas {
+        fill: true
+        scale(unit,unit,0,0) {
+          if playing {
+            circle(23.5,219.5,14,fill: radial(23.5,219.5,14,[alpha(pilot,0.67),transparent]))
+            rect(20,214,7,11,radius: 1,color: pilot)
+            rect(21.5,215.5,4,8,radius: 1,color: mix(pilot,#ffffff,0.55))
+          }
+          image(spindle,129,127,16,16)
+          if physical && heightFactor > 0 {
+            translate(discX+3*heightFactor,discY+8*heightFactor) { image(cast,-1,-3,276,276) }
+          }
+        }
+      }
+      if physical {
+        Box {
+          size: 232*unit
+          align: topStart
+          offset: [(21+discX)*unit,(19+discY)*unit]
+          scale: 1+tilt
+          Image { src: vinyl; fill: true; fit: fill }
+          if withCover {
+            Image {
+              src: m.art
+              size: 178*unit
+              offset: [27*unit,27*unit]
+              clip: true
+              radius: 89*unit
+              rotation: printAngle
+              fit: cover
+              label: title
+            }
+          } else {
+            Canvas {
+              fill: true
+              scale(unit,unit,0,0) {
+                circle(116,116,89,color: #18181b)
+                for groove in range(14) { circle(116,116,60+groove*2.1,stroke: #333338,width: 0.45) }
+                circle(116,116,59,color: pilot)
+                circle(116,116,55,stroke: alpha(ink,0.46),width: 0.8)
+                rotate(reverseLabel != "" ? 0 : printAngle,116,116) {
+                  text(shortStamp,116,96,size: len(shortStamp)>12 ? 7.2 : 10,bold: true,align: center,color: ink)
+                  line(84,132,148,132,width: 0.7,stroke: ink)
+                  text(fast ? "45" : "33⅓",116,143,align: center,size: 8,bold: true,color: ink)
+                }
+              }
+            }
+          }
+          if heightFactor > 0 {
+            Canvas {
+              fill: true
+              scale(unit,unit,0,0) {
+                circle(116,116,3.2,color: #161618)
+                circle(116,116,3.2,stroke: #a49e94,width: 0.6)
+              }
+            }
+          }
+        }
+      }
+      Canvas {
+        fill: true
+        scale(unit,unit,0,0) {
+          if heightFactor == 0 && physical { image(spindle,129,127,16,16) }
+          translate(1.4+air*0.65,2.1+air) {
+            rotate(degrees,303,65) { image(armShadow,271,22,64,218) }
+          }
+          rotate(degrees,303,65) { image(tonearm,271,22,64,218) }
+          text("33⅓",284,229,align: center,size: 8,bold: true,color: printColor)
+          text("45",319,229,align: center,size: 8,bold: true,color: printColor)
+          image(speedKey,fast ? 298 : 274,234,30,16)
+          rect(fast ? 312 : 288,235,2,11,radius: 0.3,color: pilot)
+          for swatch in range(5) {
+            rect(14.5+16.6*swatch,318,13,8,radius: 1.4,color: tops[swatch])
+            path([[14.5+16.6*swatch,326],[27.5+16.6*swatch,318],[27.5+16.6*swatch,326]],closed: true,fill: lights[swatch])
+          }
+          text("A",87.4,322,align: center,size: 7.5,bold: true,color: #fffefa)
+          circle(104,322,4.45,color: #e5ddd7)
+          circle(104,322,3.4,color: #242326)
+          circle(104,322,1.9,color: #ff9461)
+          circle(104,322,0.62,color: #262328)
+          image(fader,9+16.6*slide,328,24,21)
+          if mixed { circle(129,322.5,1.85,color: pilot) }
+          if smartOn || lift > 0 {
+            circle(165,324,6.5,color: #262427)
+            path([[165,318.7],[166.15,322.8],[170,324],[166.15,325.3],[165,329.3],[163.75,325.3],[160,324],[163.75,322.8]],closed: true,fill: amber)
+          }
+          if flash > 0 && key >= 0 {
+            rect(120 + 56.5*key,317,55,28,radius: 3,color: alpha(#1a110b,0.21))
+          }
+          if playing {
+            rect(255,324,3.7,12,radius: 0.4,color: ink)
+            rect(262,324,3.7,12,radius: 0.4,color: ink)
+          } else {
+            path([[256,323.5],[267,330],[256,336.5]],closed: true,fill: ink)
+          }
+          text(currentLabel,294,278.5,align: center,size: len(currentLabel) > 5 ? 13 : 15.5,font: mono,bold: true,color: amber)
+          text("/ " + lengthLabel,294,291,align: center,size: 9.5,font: mono,color: sublight)
+          if total > 0 {
+            line(25,301,25+308*progress,301,width: 2,stroke: pilot)
+            rect(23.5+308*progress,297.7,3,6.6,radius: 0.75,color: amber)
+          }
+        }
+      }
+      Box {
+        offset: [25*unit,269*unit]
+        width: 218*unit
+        height: 17*unit
+        align: start
+        Text { text: title; font: sans; fontWeight: 700; fontSize: 13*unit; color: amber; maxLines: 1 }
+      }
+      Box {
+        offset: [25*unit,284*unit]
+        width: 218*unit
+        height: 13*unit
+        align: start
+        Text { text: info; font: sans; fontSize: 10.5*unit; color: sublight; maxLines: 1 }
+      }
+      Box {
+        size: 250*unit
+        offset: [12*unit,10*unit]
+        onTap: {
+          if denied { media("open") }
+          else if linked { media("toggle") }
+          else { androidApp("com.spotify.music") }
+        }
+      }
+      Box {
+        offset: [268*unit,215*unit]
+        width: 69*unit
+        height: 46*unit
+        onTap: { fast = !fast; notice = str.change; tip = 1.4; haptic("light") }
+      }
+      Box {
+        offset: [13*unit,264*unit]
+        width: 334*unit
+        height: 45*unit
+        onTap: {
+          if denied { media("open") }
+          else if canMove && y > 27*unit {
+            media("seek",round(total*clamp((x/unit-12)/308,0,1)))
+          }
+          else if loaded && total > 0 && x >= 234*unit && y <= 27*unit {
+            remaining = !remaining
+            haptic("light")
+          }
+          else if linked { media("open") }
+          else { androidApp("com.spotify.music") }
+        }
+      }
+      Box {
+        offset: [9*unit,310*unit]
+        width: 109*unit
+        height: 47*unit
+        drag: horizontal
+        onTap: {
+          let choice = clamp(round((x/unit-12)/16.6),0,5)
+          finish = choice
+          finger = -1
+          notice = paintNames[choice]
+          tip = 1.6
+          haptic("light")
+        }
+        onDrag: {
+          let pos = clamp((x/unit-12)/16.6,0,5)
+          if round(pos) != detent { haptic("light") }
+          finger = pos
+        }
+        onDragEnd: {
+          if finger >= 0 {
+            let choice = round(finger)
+            finish = choice
+            finger = -1
+            notice = paintNames[choice]
+            tip = 1.6
+          }
+        }
+      }
+      Box {
+        offset: [119*unit,310*unit]
+        width: 56.5*unit
+        height: 48*unit
+        drag: vertical
+        onPress: { lift = 0 }
+        onDrag: { lift = max(0,lift-dy/unit) }
+        onDragEnd: {
+          if lift >= 14 || (lift >= 5 && vy < -230) {
+            key = 0
+            flash = 0.18
+            haptic("light")
+            if denied { media("open") }
+            else if !linked { androidApp("com.spotify.music") }
+            else if smartAction != null {
+              media("action",smartAction.id)
+              notice = str.smart
+              tip = 1.6
+            }
+            else { media("open") }
+          }
+          lift = 0
+        }
+        onTap: {
+          key = 0
+          flash = 0.18
+          haptic("light")
+          if denied { media("open") }
+          else if !linked { androidApp("com.spotify.music") }
+          else if normalTap != null {
+            media("action",normalTap.id)
+            notice = normalTap.smart ? str.smart : str.smartTip
+            tip = 1.8
+          }
+          else { media("open") }
+        }
+      }
+      for button in [1,2,3] {
+        Box {
+          offset: [(119+56.5*button)*unit,310*unit]
+          width: 56.5*unit
+          height: 48*unit
+          onTap: {
+            key = button
+            flash = 0.18
+            haptic("light")
+            if denied { media("open") }
+            else if !linked { androidApp("com.spotify.music") }
+            else if button == 2 { media("toggle") }
+            else if !loaded {
+              if button == 1 { media("previous") } else { media("next") }
+            }
+            else if phase == 2 {
+              if button == 1 { media("previous") } else { media("next") }
+              travel = 0
+            }
+            else {
+              let dir = button == 1 ? -1 : 1
+              pending = dir
+              requestedAt = time
+              if phase != 1 {
+                previousTitle = title
+                reverseLabel = ""
+                direction = phase == 3 ? -direction : dir
+                travel = phase == 3 ? max(0,0.76-travel) : 0
+                phase = 1
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

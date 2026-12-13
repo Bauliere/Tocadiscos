@@ -1,0 +1,57 @@
+uniform shader cover;
+
+// Body pigment favours saturated regions. A brighter detail colours the key.
+float peakOf(float3 c) { return max(c.r,max(c.g,c.b)); }
+float lowOf(float3 c) { return min(c.r,min(c.g,c.b)); }
+void dye(float2 grid, inout float4 pigment, inout float4 detail) {
+    float3 c = float3(cover.eval(grid / 96.0).rgb);
+    float hi = peakOf(c);
+    float weight = 0.055 + hi - lowOf(c);
+    pigment += float4(c,1.0) * weight;
+    float score = hi * hi * weight;
+    if (score > detail.w) detail = float4(c,score);
+}
+
+float3 quant(float3 c) { return floor(c * 255.0 + 0.5) / 255.0; }
+float edge(float2 p, float2 extent, float r, float px) {
+    float2 d = abs(p) - extent + r;
+    float dist = length(max(d,float2(0.0))) + min(max(d.x,d.y),0.0) - r;
+    return 1.0 - smoothstep(-px,px,dist);
+}
+
+half4 main(float2 p) {
+    float4 raw = float4(0.0), detail = float4(-1.0);
+    dye(float2(21,23),raw,detail);
+    dye(float2(47,13),raw,detail);
+    dye(float2(75,23),raw,detail);
+    dye(float2(15,51),raw,detail);
+    dye(float2(49,47),raw,detail);
+    dye(float2(81,51),raw,detail);
+    dye(float2(29,73),raw,detail);
+    dye(float2(67,73),raw,detail);
+    dye(float2(51,33),raw,detail);
+
+    float3 c = raw.rgb / raw.w;
+    float hi = peakOf(c), lo = lowOf(c);
+    float3 tint = (c - lo) / (hi - lo + 0.105);
+    float3 top = quant(0.125 + 0.115 * hi + 0.275 * tint);
+    float3 base = quant(0.049 + 0.045 * hi + 0.15 * tint);
+    float2 q = p * 360.0 / size;
+    float2 axis = float2(295,385);
+    float3 plate = mix(top,base,clamp(dot(q,axis) / dot(axis,axis),0.0,1.0));
+
+    if (q.x > 231.0 && q.x < 290.0 && q.y > 315.0 && q.y < 348.0) {
+        float3 glaze = mix(c,detail.rgb,0.82);
+        float3 key = (glaze + 0.095) / (peakOf(glaze) + 0.095);
+        float lum = dot(key,float3(0.2126,0.7152,0.0722));
+        key = quant(mix(key,float3(1.0),max(0.0,(0.68-lum)/(1.0001-lum))));
+        float px = 180.0 / size.x;
+        float2 at = q - float2(260.5,331.35);
+        plate = mix(plate,key * 0.51,edge(at,float2(27.5,14.25),3.0,px));
+        plate = mix(plate,key * 0.5 + 0.5,edge(at + float2(0,1),float2(27,13.25),2.7,px));
+        float rise = clamp((q.y - 330.5)/12.5,-1.0,1.0);
+        float3 face = key * (1.0 - 0.08 * max(rise,0.0)) + (1.0-key) * 0.12 * max(-rise,0.0);
+        plate = mix(plate,face,edge(at + float2(0,0.55),float2(26.8,12.7),2.2,px));
+    }
+    return half4(plate,1.0);
+}

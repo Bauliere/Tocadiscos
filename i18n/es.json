@@ -1,0 +1,10 @@
+{
+  "widgets": {
+    "bauliere/surco": {
+      "description": "Cada canción de Spotify tiene su vinilo. La aguja se levanta y entra el siguiente disco. Combina el tocadiscos con la portada o tu tema. github.com/Bauliere",
+      "source": {
+        "description": "Every Spotify track gets its own vinyl. Watch the arm lift and a new record slide in. Match the turntable to the album art or your theme. github.com/Bauliere"
+      }
+    }
+  }
+}
